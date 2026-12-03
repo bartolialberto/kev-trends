@@ -1,278 +1,339 @@
 /* The page the charts sit on.
  *
+ * Flat, ruled, dense. No rounded translucent cards and no drop shadows:
+ * sections are told apart by hairlines and by the weight of their labels,
+ * which is what lets the controls be compact enough to stay on screen
+ * while the page scrolls.
+ *
  * The chart palette is not here. preprocess.py chose it, wrote it into the
  * specs, and made it legible on both a white page and a near-black one -
  * the specs name no background at all, so whatever is behind them shows
  * through. These tokens only have to agree with that, which is why the two
- * themes are one set of mid-tones and two backgrounds rather than two
- * palettes.
+ * themes are one set of mid-tones over two backgrounds rather than two
+ * separate palettes.
  */
 :root {
-  --bg: #f6f7fc;
-  --bg-tint-a: rgba(123, 124, 240, 0.15);
-  --bg-tint-b: rgba(63, 179, 220, 0.13);
-  --card: rgba(255, 255, 255, 0.72);
-  --edge: rgba(128, 134, 163, 0.32);
-  --ink: #232741;
-  --quiet: #6f7590;
-  --accent: #5a5be0;
-  --accent-soft: rgba(123, 124, 240, 0.14);
-  --warn-edge: rgba(214, 158, 46, 0.55);
-  --warn-tint: rgba(214, 158, 46, 0.12);
-  --radius: 14px;
+  --bg: #0b0d12;
+  --bg-raised: #10131a;
+  --bg-sunken: #080a0e;
+  --ink: #e8eaf2;
+  --ink-dim: #9aa1b8;
+  --ink-faint: #6b7288;
+  --rule: #1e2230;
+  --rule-strong: #2b3044;
+  --accent: #7f7bf2;
+  --accent-ink: #0b0d12;
+  --accent-wash: rgba(127, 123, 242, 0.14);
+  --warn: #d9a441;
+  --warn-wash: rgba(217, 164, 65, 0.10);
+
+  --band-1: 3.25rem;   /* the catalogue decides most, so it sits tallest */
+  --band-2: 2.6rem;
+  --band-3: 2.25rem;
+  --gutter: clamp(0.9rem, 3vw, 2.25rem);
+  --measure: 1320px;
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1117;
-    --card: rgba(255, 255, 255, 0.045);
-    --ink: #e7e9f3;
-    --quiet: #99a0b8;
-    --accent: #8b8cf5;
-    --accent-soft: rgba(123, 124, 240, 0.22);
+/* The theme follows the reader's system until the reader says otherwise,
+   and then it follows them. The switch sets data-theme on <html>; the
+   :not() below is what stops a system set to light from overriding a
+   reader who asked for dark. The light tokens are written twice because
+   CSS has no way to name a block and use it in two places. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+  --bg: #fbfbfd;
+  --bg-raised: #ffffff;
+  --bg-sunken: #f2f3f7;
+  --ink: #161922;
+  --ink-dim: #5a6075;
+  --ink-faint: #868ca1;
+  --rule: #e3e5ec;
+  --rule-strong: #cdd1dc;
+  --accent: #5b57dd;
+  --accent-ink: #ffffff;
+  --accent-wash: rgba(91, 87, 221, 0.10);
+  color-scheme: light;
   }
+}
+
+:root[data-theme="light"] {
+  --bg: #fbfbfd;
+  --bg-raised: #ffffff;
+  --bg-sunken: #f2f3f7;
+  --ink: #161922;
+  --ink-dim: #5a6075;
+  --ink-faint: #868ca1;
+  --rule: #e3e5ec;
+  --rule-strong: #cdd1dc;
+  --accent: #5b57dd;
+  --accent-ink: #ffffff;
+  --accent-wash: rgba(91, 87, 221, 0.10);
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
 
+html { scroll-padding-top: calc(var(--band-1) + var(--band-2) + var(--band-3)); }
+
 body {
   margin: 0;
-  padding: 0 0 3rem;
-  background:
-    radial-gradient(1100px 520px at 8% -10%, var(--bg-tint-a) 0%, transparent 60%),
-    radial-gradient(900px 480px at 100% 0%, var(--bg-tint-b) 0%, transparent 55%),
-    var(--bg);
+  background: var(--bg);
   color: var(--ink);
-  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1;
 }
 
-.shell, .controls, main { max-width: 1180px; margin: 0 auto; padding: 0 1rem; }
+/* Small, wide-tracked, uppercase: the voice of every label on the page. */
+.band .label, .group-label, dt, .card > h3, .eyebrow {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
 
-header.shell { padding-top: 2rem; }
+/* ---- the three bands ----------------------------------------------------
+ * One sticky stack. Each band keeps its own height so that the three read
+ * as three questions rather than one long row of buttons, and each scrolls
+ * sideways on a narrow screen instead of wrapping and pushing the charts
+ * off the bottom.
+ */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.band {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 var(--gutter);
+  max-width: var(--measure);
+  margin: 0 auto;
+  border-bottom: 1px solid var(--rule);
+}
+
+.band:last-child { border-bottom: none; }
+
+.band--dataset { height: var(--band-1); }
+.band--view    { height: var(--band-2); background: var(--bg-sunken); }
+.band--option  { height: var(--band-3); }
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
+  flex: 1;
+  height: 100%;
+}
+
+.bar::-webkit-scrollbar { display: none; }
+
+.brand {
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+  padding-right: 0.75rem;
+  margin-right: 0.15rem;
+  border-right: 1px solid var(--rule-strong);
+  flex: none;
+  align-self: center;
+}
+
+.idle {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar .label { flex: none; padding-right: 0.5rem; }
+
+/* ---- the controls -------------------------------------------------------
+ * Four kinds, four looks - FR-UI-01-3. Within a set the options are
+ * alternatives and exactly one is on, except the delay percentiles, which
+ * FR-UI-07-0 asks to be "any of" and which are drawn as switches.
+ */
+button {
+  font: inherit;
+  color: var(--ink-dim);
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s, background 0.12s, border-color 0.12s;
+}
+
+button:hover:not(:disabled) { color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+button[aria-pressed="true"] { cursor: default; }
+
+/* The catalogue: solid, the chosen one filled. The loudest control. */
+.band--dataset button {
+  font-size: 0.83rem;
+  font-weight: 600;
+  padding: 0.3rem 0.62rem;
+  border-color: var(--rule-strong);
+  border-radius: 2px;
+}
+.band--dataset button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* The view: tabs, marked by a rule that meets the band's own edge. */
+.band--view button {
+  font-size: 0.84rem;
+  padding: 0 0.6rem;
+  height: 100%;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.band--view button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 650;
+  border-bottom-color: var(--accent);
+}
+
+/* The reading and the options: the quietest, smallest row. Sets are kept
+   apart by a rule between them, not by a gap alone - FR-UI-01-2. */
+.band--option .set {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+  padding-right: 0.8rem;
+  margin-right: 0.3rem;
+  border-right: 1px solid var(--rule);
+  height: 1.3rem;
+}
+.band--option .set:last-child { border-right: none; }
+
+.band--option button {
+  font-size: 0.76rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 2px;
+}
+.band--option button[aria-pressed="true"] {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- the page ----------------------------------------------------------- */
+main, footer, #troubles {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.hero { padding: 2.4rem 0 1.4rem; border-bottom: 1px solid var(--rule); }
 
 h1 {
-  margin: 0;
-  font-size: clamp(1.6rem, 4vw, 2.4rem);
-  letter-spacing: -0.02em;
-  background: linear-gradient(95deg, #6366e8 0%, #7f7bf2 55%, #3fb3dc 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 5.2vw, 3.4rem);
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  max-width: 20ch;
 }
 
-h2 { font-size: 1.45rem; letter-spacing: -0.02em; margin: 1.8rem 0 0.2rem; }
-h3 { font-size: 1.05rem; letter-spacing: -0.01em; margin: 0 0 0.6rem; }
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2.5rem;
+  margin: 0;
+}
+.facts > div { display: flex; flex-direction: column; gap: 0.15rem; }
+.facts dd { margin: 0; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 
-.interval { margin: 0.4rem 0 1.4rem; }
-.quiet { color: var(--quiet); }
-.caption { color: var(--quiet); font-size: 0.9rem; margin: 0.25rem 0 1rem; }
+h2 {
+  margin: 2rem 0 0.3rem;
+  font-size: 1.5rem;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.caption {
+  color: var(--ink-dim);
+  font-size: 0.86rem;
+  margin: 0.3rem 0 1.2rem;
+  max-width: 78ch;
+}
 
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.88em;
-  background: var(--accent-soft);
-  padding: 0.1em 0.35em;
-  border-radius: 5px;
+  color: var(--ink);
+  background: var(--accent-wash);
+  padding: 0.08em 0.32em;
+  border-radius: 2px;
 }
 
-/* ---- the controls -------------------------------------------------------
- * Not a sidebar, and not one undifferentiated row of buttons either. Four
- * questions are being asked - which catalogue, which of its
- * vulnerabilities, which view of them, and that view's own options - and
- * they are asked in that order, each in its own panel.
- *
- * Every kind is drawn differently on purpose. A reader should be able to
- * tell which question a button answers before reading its heading, and two
- * buttons that are not alternatives to each other should never look alike.
- * Within a panel the buttons are alternatives, and exactly one is on - the
- * exception being the delay percentiles, which FR-UI-07-0 asks to be "any
- * of", and which are drawn as switches rather than as a choice.
+/* ---- the charts ---------------------------------------------------------
+ * Ruled bands rather than cards: a hairline above each, its name in the
+ * label voice, the chart, then what it plots.
  */
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem;
-  align-items: stretch;
-  padding-top: 0.2rem;
-  padding-bottom: 1.4rem;
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.6rem 0.8rem 0.7rem;
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  background: var(--card);
-}
-
-.group[hidden] { display: none; }
-
-.group-label {
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--quiet);
-}
-
-.buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-
-.controls .idle {
-  align-self: center;
-  max-width: 18rem;
-  margin: 0;
-}
-
-button {
-  font: inherit;
-  font-size: 0.86rem;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  padding: 0.3rem 0.75rem;
-  cursor: pointer;
-  transition: border-color 0.12s, background 0.12s, color 0.12s;
-}
-
-button:hover:not(:disabled) { border-color: var(--accent); }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button[aria-pressed="true"] { cursor: default; }
-
-/* ---- which catalogue: a row of pills, the chosen one filled ------------ */
-.group[data-kind="dataset"] { border-color: rgba(123,124,240,0.42); }
-.group[data-kind="dataset"] button { border-radius: 999px; padding: 0.3rem 0.9rem; }
-.group[data-kind="dataset"] button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  font-weight: 600;
-}
-
-/* ---- which vulnerabilities: one segmented control, not two buttons ----- */
-.group[data-kind="published"] .buttons { gap: 0; }
-.group[data-kind="published"] button {
-  border-radius: 0;
-  margin-left: -1px;
-  padding: 0.3rem 0.85rem;
-}
-.group[data-kind="published"] button:first-child {
-  border-radius: 8px 0 0 8px;
-  margin-left: 0;
-}
-.group[data-kind="published"] button:last-child { border-radius: 0 8px 8px 0; }
-.group[data-kind="published"] button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-  position: relative;
-}
-
-/* ---- which view: tabs, marked by a rule under the chosen one ----------- */
-.group[data-kind="show"] button {
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  padding: 0.3rem 0.5rem;
-  color: var(--quiet);
-}
-.group[data-kind="show"] button:hover:not(:disabled) { color: var(--ink); }
-.group[data-kind="show"] button[aria-pressed="true"] {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-
-/* ---- the view's own options: quieter, and smaller than the rest -------- */
-.group[data-kind="options"] {
-  background: var(--accent-soft);
-  border-style: dashed;
-}
-.group[data-kind="options"] button {
-  font-size: 0.8rem;
-  padding: 0.22rem 0.6rem;
-  border-radius: 6px;
-  background: var(--card);
-}
-.group[data-kind="options"] button[aria-pressed="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg);
-}
-
-/* ---- the charts --------------------------------------------------------- */
 .card {
-  background: var(--card);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius);
-  padding: 1rem 1.1rem 0.6rem;
-  margin-bottom: 1.4rem;
+  border-top: 1px solid var(--rule);
+  padding: 1.3rem 0 0.4rem;
 }
-
+.card:first-child { border-top: none; }
+.card > h3 { margin: 0 0 0.9rem; }
 .card .vega-embed { width: 100%; }
 .card canvas, .card svg { max-width: 100%; }
+.card .caption { margin: 0.7rem 0 0.6rem; }
 
 /* FR-UI-12's voice: something is missing, the rest of the page is not. */
 .warning, .trouble {
-  border: 1px solid var(--warn-edge);
-  background: var(--warn-tint);
-  border-radius: 10px;
-  padding: 0.6rem 0.9rem;
+  border-left: 2px solid var(--warn);
+  background: var(--warn-wash);
+  padding: 0.55rem 0.8rem;
   margin: 0.6rem 0 1rem;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
 }
 
-#troubles { max-width: 1180px; margin: 0 auto; padding: 0 1rem; }
+#troubles { padding-top: 1rem; }
 
-footer.shell { margin-top: 2.5rem; font-size: 0.82rem; }
-
-@media (max-width: 640px) {
-  .controls { gap: 0.7rem; }
-  .controls .group { width: 100%; }
-  /* The segmented control of FR-UI-14 is two buttons joined along one
-     edge, which only reads as one control while they are side by side.
-     Wrapped onto two lines it leaves a rounded corner on the left of one
-     and the right of the other, so at this width they go back to being
-     two ordinary buttons. */
-  .group[data-kind="published"] .buttons { gap: 0.4rem; }
-  /* Named with the same pseudo-classes as the rules above: a media query
-     adds no specificity, so a plainer selector here would simply lose. */
-  .group[data-kind="published"] button,
-  .group[data-kind="published"] button:first-child,
-  .group[data-kind="published"] button:last-child {
-    border-radius: 8px;
-    margin-left: 0;
-  }
-  .card { padding: 0.8rem 0.7rem 0.4rem; }
-}
-
-/* ---- the summary's tables -----------------------------------------------
- * Small - twelve rows at most - so they are tables and not a grid, and
- * they scroll sideways on a phone rather than squeezing the columns to
- * nothing.
- */
+/* ---- the summary's tables ----------------------------------------------- */
 .card table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   margin-bottom: 0.4rem;
   display: block;
   overflow-x: auto;
 }
-
 .card th, .card td {
   text-align: left;
-  padding: 0.4rem 0.7rem 0.4rem 0;
-  border-bottom: 1px solid var(--edge);
+  padding: 0.42rem 1.1rem 0.42rem 0;
+  border-bottom: 1px solid var(--rule);
   white-space: nowrap;
 }
-
-.card th { color: var(--quiet); font-weight: 600; font-size: 0.78rem;
-           letter-spacing: 0.04em; text-transform: uppercase; }
-.card td.number, .card th.number { text-align: right; font-variant-numeric: tabular-nums; }
+.card th {
+  color: var(--ink-faint);
+  font-weight: 600;
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.card td.number, .card th.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .card tbody tr:last-child td { border-bottom: none; }
 
 /* ---- FR-UI-17's list ----------------------------------------------------
@@ -283,31 +344,91 @@ footer.shell { margin-top: 2.5rem; font-size: 0.82rem; }
 ul.details {
   list-style: none;
   margin: 0 0 0.6rem;
-  padding: 0.2rem 0.8rem 0.2rem 0;
-  max-height: 430px;
+  padding: 0 0.8rem 0 0;
+  max-height: 27rem;
   overflow-y: auto;
 }
-
 ul.details li {
-  padding: 0.3rem 0;
-  border-bottom: 1px solid var(--edge);
-  font-size: 0.9rem;
+  padding: 0.38rem 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.86rem;
 }
-
 ul.details li:last-child { border-bottom: none; }
-
 ul.details .links { white-space: nowrap; }
-
 ul.details a {
   color: var(--accent);
   text-decoration: none;
-  font-size: 0.8rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   padding: 0.05rem 0.3rem;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  margin-left: 0.25rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  margin-left: 0.2rem;
+}
+ul.details a:hover { border-color: var(--accent); background: var(--accent-wash); }
+
+#details-list h3 {
+  margin: 1.6rem 0 0.8rem;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
 }
 
-ul.details a:hover { border-color: var(--accent); }
+footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  padding-bottom: 2.5rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
 
-#details-list h3 { margin-top: 1.4rem; }
+@media (max-width: 760px) {
+  :root { --band-1: 3rem; --band-2: 2.4rem; --band-3: 2.1rem; }
+  .brand { display: none; }          /* the headline below says it */
+  .facts { gap: 0 1.4rem; }
+}
+
+/* ---- the summary, and the theme switch, in the first bar --------------- */
+
+/* The summary is the odd one in that bar: not a catalogue, but the other
+   thing a reader can be looking at. A rule before it says so. */
+.band--dataset .bar button.apart {
+  margin-left: 0.4rem;
+  padding-left: 0.72rem;
+  border-left: 1px solid var(--rule-strong);
+  border-radius: 2px;
+}
+
+.theme {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-left: 0.5rem;
+  padding-left: 0.7rem;
+  border-left: 1px solid var(--rule-strong);
+}
+
+.theme button {
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0.22rem 0.55rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  min-width: 3.7rem;      /* Auto/Light/Dark must not change the bar's width */
+  text-align: center;
+}
+
+.theme button:hover { border-color: var(--accent); color: var(--ink); }
+
+@media (max-width: 760px) {
+  /* The bar scrolls sideways; the switch must not scroll out of reach
+     with it, so it is pinned at the end rather than riding along. */
+  .theme { margin-left: auto; padding-left: 0.5rem; }
+  .theme .label { display: none; }
+}

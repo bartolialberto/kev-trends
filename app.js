@@ -35,7 +35,11 @@ const DETAILS_MAX_ROWS = 400;
 const DETAILS_SHEET = 'Vulnerability details';
 const SUMMARY = 'summary';
 
+// The analyses. The summary is not among them: it answers "which
+// catalogue" rather than "which analysis", so it sits in the first bar.
 const VIEWS = ['counts', 'delay', 'metrics', 'epss', 'cpe', 'details'];
+const THEMES = ['auto', 'light', 'dark'];
+const THEME_KEY = 'kev-theme';
 const VIEW_CHARTS = {
   counts: ['size', 'additions', 'slope'],
   delay: DELAY_KINDS,
@@ -64,6 +68,9 @@ const state = {
   epssView: '',         // the median alone
   epssCount: false,     // FR-UI-EPSS-03 opens with no count
   month: null,          // FR-UI-17's clicked month, null until one is
+  // Where to go back to when the reader leaves the summary by picking a
+  // catalogue again.
+  lastView: 'counts',
 };
 
 let manifest = null;
@@ -94,6 +101,61 @@ function closePlots() {
     try { view.finalize(); } catch (error) { /* already gone */ }
   }
   plots = [];
+}
+
+/* ---- the theme ----------------------------------------------------------
+ * Three states, cycled by one button: follow the system, or force one of
+ * the two. Forcing is remembered; following is the absence of a choice,
+ * so it is remembered by forgetting.
+ *
+ * The charts need none of this. preprocess.py gives every spec a
+ * transparent background and a palette legible on both, which is the only
+ * reason a switch this small is enough.
+ */
+function readTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : 'auto';
+  } catch (error) {
+    return 'auto';      // private window, or storage blocked
+  }
+}
+
+function applyTheme(choice) {
+  if (choice === 'auto') {
+    delete document.documentElement.dataset.theme;
+  } else {
+    document.documentElement.dataset.theme = choice;
+  }
+  try {
+    if (choice === 'auto') localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, choice);
+  } catch (error) { /* nothing to remember it with; this visit still works */ }
+}
+
+function drawTheme() {
+  const host = document.getElementById('bar-theme');
+  host.replaceChildren();
+  const now = readTheme();
+  // Named one by one rather than built from the key, so apptext.py can
+  // see that each of the three is read.
+  const named = { auto: say('app', 'theme_auto'),
+                  light: say('app', 'theme_light'),
+                  dark: say('app', 'theme_dark') };
+  const button = document.createElement('button');
+  button.textContent = named[now];
+  // No printed heading beside it: the first bar needs its width for the
+  // catalogues, and a utility control at the end of a bar is understood
+  // from its own label. The heading lives in the accessible name instead,
+  // so a screen reader still hears what the button is for.
+  const heading = say('app', 'theme_header');
+  button.title = heading;
+  button.setAttribute('aria-label', `${heading}: ${named[now]}`);
+  button.addEventListener('click', () => {
+    applyTheme(THEMES[(THEMES.indexOf(now) + 1) % THEMES.length]);
+    drawTheme();
+  });
+  host.appendChild(button);
 }
 
 /* ---- saying what went wrong, and carrying on ---------------------------- */
@@ -239,12 +301,15 @@ function fitted(spec) {
 const chartPath = (dataset, key) => `charts/${dataset}/${key}.json`;
 
 /* ---- the controls ------------------------------------------------------- */
-function buttons(host, options) {
-  host.replaceChildren();
+function buttons(host, options, append) {
+  // append: the band labels are written into the host first, so emptying
+  // it here would take them straight back out.
+  if (!append) host.replaceChildren();
   for (const option of options) {
     const button = document.createElement('button');
     button.textContent = option.label;
     button.setAttribute('aria-pressed', String(option.on));
+    if (option.apart) button.classList.add('apart');
     // A switch can be pressed again to turn it off; a choice cannot.
     button.disabled = option.on && !option.toggles;
     button.addEventListener('click', option.pick);
@@ -252,29 +317,18 @@ function buttons(host, options) {
   }
 }
 
-function controlGroup(kind, label, options) {
-  const group = document.createElement('div');
-  group.className = 'group';
-  // Each kind is drawn differently - see style.css. A reader should be
-  // able to tell which question a button answers without reading its
-  // heading, and two buttons that are not the same kind of choice should
-  // never look alike.
-  group.dataset.kind = kind;
-  const name = document.createElement('span');
-  name.className = 'group-label';
-  name.textContent = label;
-  const host = document.createElement('div');
-  host.className = 'buttons';
-  buttons(host, options);
-  group.append(name, host);
-  return group;
+function labelled(host, text) {
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = text;
+  host.appendChild(label);
 }
 
 function optionSets() {
   // The options of whichever view is on screen, as separate sets. Each set
   // is one question with one answer; they are never run together into a
   // single row, because "90 days" and "Every score" are not alternatives
-  // to each other.
+  // to each other - FR-UI-01-2.
   if (state.view === 'counts') {
     return [{ label: say('counts', 'options_label'), options: [
       { label: say('counts', 'choice_absolute'), on: !state.asShare,
@@ -292,8 +346,8 @@ function optionSets() {
           on: state.capped, pick: () => set({ capped: true }) },
       ] },
       // FR-UI-07-0 asks for "only the median, or any of" these four, so
-      // this one set is switches rather than a single choice: pressing an
-      // option that is already on takes its line off again.
+      // this set alone is switches: pressing one already on takes its
+      // line off again.
       { label: say('delay', 'pcts_label'), options: DELAY_PCTS.map(name => ({
         label: say('delay', `choice_${name}`),
         on: state.pcts.includes(name),
@@ -323,9 +377,9 @@ function optionSets() {
         { label: say('epss', 'choice_points'), on: state.epssView === EPSS_POINTS,
           pick: () => set({ epssView: EPSS_POINTS }) },
       ] },
-      // FR-UI-EPSS-03 asks for this one on a line of its own: the three
-      // above choose how the scores are drawn, this one whether what is
-      // missing from them is drawn at all.
+      // FR-UI-EPSS-03 asks for this one apart from the three above: they
+      // choose how the scores are drawn, this one whether what is missing
+      // from them is drawn at all.
       { label: say('epss', 'count_label'), options: [
         { label: say('epss', 'choice_no_count'), on: !state.epssCount,
           pick: () => set({ epssCount: false }) },
@@ -338,43 +392,57 @@ function optionSets() {
 }
 
 function drawControls() {
-  const nav = document.getElementById('controls');
-  nav.replaceChildren();
+  // Three bands, in the order the questions depend on each other -
+  // FR-UI-01-1: which catalogue, which view of it, and then how that view
+  // is drawn, the publication reading included because it is an option
+  // over the whole page rather than a question of its own.
+  const dataset = document.getElementById('bar-dataset');
+  const view = document.getElementById('bar-view');
+  const option = document.getElementById('bar-option');
 
-  // 1. Which catalogue. FR-UI-11's summary is about all of them at once,
-  //    so the picker steps aside and says why rather than pretending.
-  if (state.view === SUMMARY) {
-    const idle = document.createElement('p');
-    idle.className = 'caption idle';
-    idle.textContent = say('sidebar', 'dataset_idle');
-    nav.appendChild(idle);
-  } else {
-    nav.appendChild(controlGroup('dataset', say('sidebar', 'dataset_header'),
-      manifest.datasets.map(row => ({
-        label: `${row.icon} ${row.label}`.trim(),
-        on: row.key === state.dataset,
-        pick: () => set({ dataset: row.key }),
-      }))));
-  }
+  // 1. What is being looked at: one of the catalogues, or the summary of
+  //    all of them. Seven answers to one question, so they share a bar.
+  //    No icons here - the names carry themselves, and the icons would
+  //    only repeat what the second bar already shows.
+  const summarising = state.view === SUMMARY;
+  dataset.replaceChildren();
+  labelled(dataset, say('sidebar', 'dataset_header'));
+  buttons(dataset, manifest.datasets.map(row => ({
+    label: row.label,
+    on: !summarising && row.key === state.dataset,
+    // Picking a catalogue while the summary is up returns to whichever
+    // analysis was last open, rather than always to the first.
+    pick: () => set({ dataset: row.key,
+                      view: summarising ? state.lastView : state.view }),
+  })), true);
+  buttons(dataset, [{
+    label: say('view', SUMMARY), on: summarising, apart: true,
+    pick: () => set({ view: SUMMARY }),
+  }], true);
 
-  // 2. Which of its vulnerabilities - FR-UI-14, which changes every view.
-  nav.appendChild(controlGroup('published', say('sidebar', 'published_header'), [
+  // 2. Which analysis of it. Nothing is pressed while the summary is up:
+  //    pressing one is how the reader leaves it.
+  view.replaceChildren();
+  buttons(view, VIEWS.map(key => ({
+    label: say('view', key), on: state.view === key,
+    pick: () => set({ view: key }),
+  })), true);
+
+  // 3. The publication reading, then this view's own option sets, each
+  //    kept apart from the next.
+  option.replaceChildren();
+  const sets = [{ label: say('sidebar', 'published_header'), options: [
     { label: say('shared', 'published_recent'), on: state.recentOnly,
       pick: () => set({ recentOnly: true }) },
     { label: say('shared', 'published_any'), on: !state.recentOnly,
       pick: () => set({ recentOnly: false }) },
-  ]));
-
-  // 3. Which view of them.
-  nav.appendChild(controlGroup('show', say('sidebar', 'view_header'),
-    VIEWS.concat([SUMMARY]).map(key => ({
-      label: say('view', key), on: state.view === key,
-      pick: () => set({ view: key }),
-    }))));
-
-  // 4. That view's own options, one group per set.
-  for (const part of optionSets()) {
-    nav.appendChild(controlGroup('options', part.label, part.options));
+  ] }].concat(optionSets());
+  for (const part of sets) {
+    const group = document.createElement('div');
+    group.className = 'set';
+    labelled(group, part.label);
+    buttons(group, part.options, true);
+    option.appendChild(group);
   }
 }
 
@@ -818,6 +886,7 @@ async function render() {
   dropTooltip();
   closePlots();
   drawControls();
+  drawTheme();
   drawDatasetLine();
   viewNote();
   if (state.view === SUMMARY) return drawSummary(mine);
@@ -827,6 +896,9 @@ async function render() {
 }
 
 function set(change) {
+  // So that picking a catalogue again comes back to the analysis that was
+  // open before the summary, not to the first one.
+  if (change.view === SUMMARY && state.view !== SUMMARY) state.lastView = state.view;
   // A different reading of FR-UI-14, or a different catalogue, is a
   // different set of months - so the month picked under the old one is let
   // go rather than carried across to a chart that may not have it.
@@ -851,16 +923,22 @@ function set(change) {
   }
   coverage = await load('tables/coverage.json');
 
+  const put = (id, value) => { document.getElementById(id).textContent = value; };
+  const built = String(manifest.built).replace('T', ' ');
+
   document.title = say('app', 'tab_title') || document.title;
-  document.getElementById('headline').textContent = say('app', 'title');
-  document.getElementById('interval').innerHTML = markdown(
-    fill(say('sidebar', 'interval'), {
-      first: asDay(manifest.first_month), last: asDay(manifest.last_month, true),
-    }));
-  document.getElementById('interval-note').textContent =
-    fill(say('sidebar', 'interval_note'), { months: manifest.months });
-  document.getElementById('built').textContent =
-    String(manifest.built).replace('T', ' ');
+  put('brand', say('app', 'brand'));
+  put('headline', say('app', 'title'));
+
+  // The facts row: what every number below it is drawn from, said once.
+  put('facts-interval-label', say('sidebar', 'interval_header'));
+  put('facts-interval',
+      `${asDay(manifest.first_month)} - ${asDay(manifest.last_month, true)}`);
+  put('facts-months-label', say('app', 'facts_months'));
+  put('facts-months', manifest.months);
+  put('facts-built-label', say('app', 'facts_built'));
+  put('facts-built', built);
+  put('built', `${say('app', 'brand')} - ${built}`);
 
   state.dataset = (manifest.datasets[0] || {}).key || null;
   if (!state.dataset) {
