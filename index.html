@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The tab title and the headline both come from text.json at run time;
+     this one is a placeholder for the moment before it arrives. -->
+<title>KEV catalogs</title>
+<link rel="stylesheet" href="style.css">
+<!-- Pinned exactly, and exactly the three versions the feasibility probe
+     rendered the committed specs with. Vega-Lite 6.1 compiles the v6.4.1
+     specs preprocess.py writes. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vega/5.30.0/vega.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vega-lite/6.1.0/vega-lite.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vega-embed/6.26.0/vega-embed.min.js"></script>
+</head>
+<body>
+
+<header class="shell">
+  <h1 id="headline">&nbsp;</h1>
+  <p class="interval"><span id="interval"></span> <span id="interval-note" class="quiet"></span></p>
+</header>
+
+<!-- FR-UI-12: anything that could not be read is said here, at the top,
+     and the page carries on with whatever did arrive. -->
+<div id="troubles" hidden></div>
+
+<!-- Built by app.js, in one order: which catalogue, which vulnerabilities
+     of it, which view of those, and then that view's own options - each
+     set of them apart from the others and told apart by its own look. -->
+<nav class="controls" id="controls" aria-label="What is charted"></nav>
+
+<main>
+  <h2 id="page-title"></h2>
+  <p id="dataset-line" class="caption"></p>
+  <div id="dataset-note" class="warning" hidden></div>
+  <!-- Said above a group of charts rather than under one of them: the
+       delay cap, and what the EPSS graphs are drawing. -->
+  <div id="view-note"></div>
+  <div id="charts"></div>
+</main>
+
+<footer class="shell quiet">
+  <span id="built"></span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
