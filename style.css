@@ -432,3 +432,20 @@ footer {
   .theme { margin-left: auto; padding-left: 0.5rem; }
   .theme .label { display: none; }
 }
+
+/* The link out to the findings summary. It sits in the dataset band but is
+   not one of the choices there, so it is drawn as a link and not as a
+   control: underlined on hover, no border, no pressed state. */
+.sidelink {
+  flex: none;
+  margin-left: .9rem;
+  padding: .25rem .1rem;
+  font-size: .78rem;
+  letter-spacing: .02em;
+  color: var(--ink-dim);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  white-space: nowrap;
+}
+.sidelink:hover,
+.sidelink:focus-visible { color: var(--accent); border-bottom-color: var(--accent); }

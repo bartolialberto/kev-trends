@@ -939,6 +939,7 @@ function set(change) {
   put('facts-built-label', say('app', 'facts_built'));
   put('facts-built', built);
   put('built', `${say('app', 'brand')} - ${built}`);
+  put('findings-link', say('findings', 'nav'));
 
   state.dataset = (manifest.datasets[0] || {}).key || null;
   if (!state.dataset) {
