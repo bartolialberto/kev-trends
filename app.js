@@ -1,14 +1,14 @@
-/* The static frontend. Phases 2 and 3 of docs/static-site-plan.md: every
- * view kev_app.py draws, drawn here instead.
+/* The frontend. All seven views, and the only thing that draws them: the
+ * Streamlit app this was ported from was retired on 21 December 2026.
  *
  * It computes nothing. Every number on screen was decided by
  * preprocess.py; this picks a finished spec by name, draws it, and puts
- * the words from text/app.toml around it - the same words kev_app.py
- * uses, shipped as text.json by build_site.py, so FR-BE-11 holds here too.
+ * the words from text/app.toml around it, shipped as text.json by
+ * build_site.py, so FR-BE-11 holds here too.
  *
- * Three things have to stay in step with kev_app.py, and say so where
- * they are: specKey() is its spec_key(), the suffixes below are its
- * suffixes, and keptLayers() is its chosen_layers().
+ * Three things have to stay in step with preprocess.py, and say so where
+ * they are: specKey() builds the name it files a spec under, the suffixes
+ * below are its suffixes, and keptLayers() picks among the layers it draws.
  */
 'use strict';
 
@@ -17,12 +17,11 @@ const PUB_RECENT = '_pub23';      // FR-UI-14's narrower reading
 const PERCENT = '_pct';           // FR-UI-08's share flavour
 const CAPPED = '_capped';         // FR-UI-07's 90-day cap
 const METRIC_SHARE = '_share';    // FR-UI-09's share flavour
-const EPSS_BAND = '_band';
-const EPSS_POINTS = '_points';
+const EPSS_POINTS = '_points';   // FR-UI-10's cloud, a figure of its own
 const EPSS_COUNT = '_na';         // FR-UI-EPSS-03's missing-value line
 const EPSS_TOTAL = 'epss_total';  // FR-UI-EPSS-04, which is not a window
 const PCT_LAYER = 'pct_';         // FR-UI-07-0's named layers
-const DELAY_PCTS = ['p10', 'p25', 'p75', 'p90'];
+const DELAY_PCTS = ['box', 'whiskers'];   // the two parts of a month's box
 const SHARE_KINDS = ['additions', 'slope'];
 const DELAY_KINDS = ['delay', 'delay_slope'];
 const METRIC_KINDS = ['Attack Vector', 'Attack Complexity', 'Privileges Required',
@@ -30,6 +29,9 @@ const METRIC_KINDS = ['Attack Vector', 'Attack Complexity', 'Privileges Required
                       'Integrity Impact', 'Availability Impact'];
 const CPE_KINDS = ['cpe_part', 'cpe_vendor', 'cpe_product'];
 const EPSS_KINDS = ['epss_m1', 'epss_p2', 'epss_p7', 'epss_p30'];
+const EPSS_POINT_KINDS = EPSS_KINDS.map(k => k + EPSS_POINTS);
+// FR-UI-07-0 and FR-UI-10: the charts that draw a box around a median.
+const SPREAD_CHARTS = ['delay'].concat(EPSS_KINDS);
 const DELAY_CAP = 90;             // must match DELAY_CAP in preprocess.py
 const DETAILS_MAX_ROWS = 400;
 const DETAILS_SHEET = 'Vulnerability details';
@@ -63,9 +65,9 @@ const state = {
   recentOnly: true,     // FR-UI-14 opens on the narrower reading
   asShare: false,       // FR-UI-08 opens on absolute counts
   capped: false,        // FR-UI-07 opens with every delay included
-  pcts: [],             // FR-UI-07-0 opens on the median alone
+  pcts: ['box', 'whiskers'],  // FR-UI-07-0 opens on the whole box
   metricShare: false,   // FR-UI-09 opens on counts
-  epssView: '',         // the median alone
+  epssCloud: false,     // FR-UI-10's cloud of every score, off to begin
   epssCount: false,     // FR-UI-EPSS-03 opens with no count
   month: null,          // FR-UI-17's clicked month, null until one is
   // Where to go back to when the reader leaves the summary by picking a
@@ -234,8 +236,8 @@ function say(section, key) {
 }
 
 function asDay(month, end) {
-  // kev_app.py's as_day(): a month as the dd/mm/YYYY day CLAUDE.md asks
-  // the interval to be written in.
+  // A month as the dd/mm/YYYY day FR-UI-04 asks the interval to be
+  // written in.
   const match = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
   if (!match) return String(month || '');
   const day = end ? new Date(Date.UTC(+match[1], +match[2], 0)).getUTCDate() : 1;
@@ -246,14 +248,15 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
                      'August', 'September', 'October', 'November', 'December'];
 
 function monthInWords(key) {
-  // kev_app.py's month_in_words(): 2026-10 as October 2026.
+  // 2026-10 as October 2026.
   const match = /^(\d{4})-(\d{2})$/.exec(String(key || ''));
   if (!match) return String(key || '');
   return `${MONTH_NAMES[+match[2] - 1]} ${match[1]}`;
 }
 
 /* ---- which spec ---------------------------------------------------------
- * spec_key() from kev_app.py, and it has to stay in step with it.
+ * The name preprocess.py files each spec under, rebuilt from the option
+ * state. It has to stay in step with that script.
  */
 function pub(key) {
   return key + (state.recentOnly ? PUB_RECENT : '');
@@ -264,31 +267,47 @@ function specKey(which) {
   if (SHARE_KINDS.includes(which) && state.asShare) return pub(which + PERCENT);
   if (METRIC_KINDS.includes(which) && state.metricShare) return pub(which + METRIC_SHARE);
   if (which === EPSS_TOTAL) return pub(which + (state.epssCount ? EPSS_COUNT : ''));
+  // No missing-value flavour for the cloud: the chart above it carries it.
+  if (EPSS_POINT_KINDS.includes(which)) return pub(which);
   if (EPSS_KINDS.includes(which)) {
-    return pub(which + state.epssView + (state.epssCount ? EPSS_COUNT : ''));
+    return pub(which + (state.epssCount ? EPSS_COUNT : ''));
   }
   return pub(which);
 }
 
 function keptLayers(spec) {
-  // FR-UI-07-0, and kev_app.py's chosen_layers(): preprocess.py draws all
-  // four percentile lines and names them; keep the ones switched on. Vega
-  // takes the y scale from the layers that remain, so the median alone is
-  // scaled to the median alone.
+  // FR-UI-07-0: preprocess.py draws both parts of the box and names
+  // them; keep the ones switched on. Vega takes
+  // the y scale from the layers that remain, so the median alone is scaled
+  // to the median alone.
   if (!spec.layer) return spec;
   const wanted = new Set(state.pcts);
-  const kept = spec.layer.filter(layer => {
+  let changed = false;
+  const kept = [];
+  for (let layer of spec.layer) {
     const name = String(layer.name || '');
-    return !name.startsWith(PCT_LAYER) || wanted.has(name.slice(PCT_LAYER.length));
-  });
-  if (kept.length === spec.layer.length) return spec;
+    if (name.startsWith(PCT_LAYER) && !wanted.has(name.slice(PCT_LAYER.length))) {
+      changed = true;
+      continue;
+    }
+    // The EPSS charts nest their box inside one layer, so that it keeps a
+    // single y scale while the missing-value line resolves its own. The
+    // names are therefore one level down, and this has to follow.
+    if (Array.isArray(layer.layer)) {
+      const inner = keptLayers(layer);
+      if (inner !== layer) changed = true;
+      layer = inner;
+    }
+    kept.push(layer);
+  }
+  if (!changed) return spec;
   return Object.assign({}, spec, { layer: kept });
 }
 
 function fitted(spec) {
-  // preprocess.py sets a height and leaves the width alone, because
-  // Streamlit was told use_container_width=True and injected it. Nothing
-  // injects it here, so Vega-Lite falls back to its own 400px default and
+  // preprocess.py sets a height and leaves the width alone: the app it
+  // was written for injected the width, and nothing injects it here, so
+  // Vega-Lite falls back to its own 400px default and
   // the chart sits in a corner of the card. Width is presentation, not a
   // number, so the page decides it - on a copy, leaving the cached spec as
   // preprocess.py wrote it.
@@ -345,9 +364,9 @@ function optionSets() {
         { label: fill(say('delay', 'choice_capped'), { cap: DELAY_CAP }),
           on: state.capped, pick: () => set({ capped: true }) },
       ] },
-      // FR-UI-07-0 asks for "only the median, or any of" these four, so
-      // this set alone is switches: pressing one already on takes its
-      // line off again.
+      // FR-UI-07-0 asks for the median alone or either part of the box, so
+      // this set alone is switches: pressing one already on takes that part
+      // off again.
       { label: say('delay', 'pcts_label'), options: DELAY_PCTS.map(name => ({
         label: say('delay', `choice_${name}`),
         on: state.pcts.includes(name),
@@ -369,17 +388,29 @@ function optionSets() {
   }
   if (state.view === 'epss') {
     return [
-      { label: say('epss', 'options_label'), options: [
-        { label: say('epss', 'choice_median'), on: state.epssView === '',
-          pick: () => set({ epssView: '' }) },
-        { label: say('epss', 'choice_band'), on: state.epssView === EPSS_BAND,
-          pick: () => set({ epssView: EPSS_BAND }) },
-        { label: say('epss', 'choice_points'), on: state.epssView === EPSS_POINTS,
-          pick: () => set({ epssView: EPSS_POINTS }) },
+      // FR-UI-10. The same two switches the delay view offers, reading the
+      // same state: the two pages draw the same box, and a reader who has
+      // turned the whiskers on once should not have to do it again.
+      { label: say('epss', 'options_label'), options: DELAY_PCTS.map(name => ({
+        label: say('epss', `choice_${name}`),
+        on: state.pcts.includes(name),
+        toggles: true,
+        pick: () => set({
+          pcts: DELAY_PCTS.filter(other => (other === name
+            ? !state.pcts.includes(name) : state.pcts.includes(other))),
+        }),
+      })) },
+      // FR-UI-10's cloud: a figure of its own under each window, not a
+      // third way of drawing the chart above it.
+      { label: say('epss', 'cloud_label'), options: [
+        { label: say('epss', 'choice_no_cloud'), on: !state.epssCloud,
+          pick: () => set({ epssCloud: false }) },
+        { label: say('epss', 'choice_cloud'), on: state.epssCloud,
+          pick: () => set({ epssCloud: true }) },
       ] },
-      // FR-UI-EPSS-03 asks for this one apart from the three above: they
-      // choose how the scores are drawn, this one whether what is missing
-      // from them is drawn at all.
+      // FR-UI-EPSS-03 asks for this one apart from those above: they choose
+      // how the scores are drawn, this one whether what is missing from
+      // them is drawn at all.
       { label: say('epss', 'count_label'), options: [
         { label: say('epss', 'choice_no_count'), on: !state.epssCount,
           pick: () => set({ epssCount: false }) },
@@ -473,6 +504,10 @@ function headingFor(which) {
   if (which === 'delay_slope') return fill(say('delay', 'slope_heading'), { window });
   if (which === EPSS_TOTAL) return say('epss', 'total_heading');
   if (METRIC_KINDS.includes(which)) return fill(say('metrics', 'heading'), { metric: which });
+  if (EPSS_POINT_KINDS.includes(which)) {
+    return fill(say('epss', 'points_heading'),
+                { window: say('epss_window', which.slice(0, -EPSS_POINTS.length)) });
+  }
   if (EPSS_KINDS.includes(which)) {
     return fill(say('epss', 'heading'), { window: say('epss_window', which) });
   }
@@ -510,6 +545,9 @@ function captionFor(which) {
     if (!scored) return say('epss', 'none');
     return state.epssCount ? say('epss', 'total_count_caption')
                            : say('epss', 'total_caption');
+  }
+  if (EPSS_POINT_KINDS.includes(which)) {
+    return scored ? say('epss', 'points_caption') : say('epss', 'none');
   }
   if (EPSS_KINDS.includes(which)) {
     if (!scored) return say('epss', 'none');
@@ -612,16 +650,25 @@ function viewNote() {
       host.appendChild(warn);
       return;
     }
-    const which = { '': 'note_median', [EPSS_BAND]: 'note_band',
-                    [EPSS_POINTS]: 'note_points' }[state.epssView];
+    const which = state.pcts.length ? 'note_spread' : 'note_median';
     caption(host, `${say('epss', 'note')} ${say('epss', which)}`
       + (state.epssCount ? ` ${say('epss', 'note_count')}` : ''));
   }
 }
 
+function chartsFor(view) {
+  // Only the EPSS view varies: FR-UI-10's cloud of every score is a figure
+  // of its own, and it goes directly under the chart that summarises the
+  // same window rather than at the end of the page.
+  if (view !== 'epss' || !state.epssCloud) return VIEW_CHARTS[view] || [];
+  const out = [];
+  EPSS_KINDS.forEach(k => out.push(k, k + EPSS_POINTS));
+  return out.concat([EPSS_TOTAL]);
+}
+
 async function drawCharts(mine) {
   const host = document.getElementById('charts');
-  const kinds = VIEW_CHARTS[state.view] || [];
+  const kinds = chartsFor(state.view);
 
   // Every spec this view needs, at once and before the page is touched.
   // It is quicker than eight round trips one after another, and it keeps
@@ -641,7 +688,7 @@ async function drawCharts(mine) {
   });
   for (const [which, slot] of slots) {
     await embed(slot.figure, state.dataset, specKey(which),
-                state.view === 'delay' ? keptLayers : null);
+                SPREAD_CHARTS.includes(which) ? keptLayers : null);
     if (stale(mine)) return;
   }
 }
